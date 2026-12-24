@@ -242,28 +242,17 @@ export default function Home() {
     }
   }
 
-  function exitSharedView() {
-    window.history.replaceState(null, "", window.location.pathname);
-    setSharedView(null);
-  }
-
-  function openFeedbackInBuilder(data: {
-    input: ProposalInput;
-    proposal: ProposalOutput;
-    branding: Branding;
-    comments: ProposalComment[];
-  }) {
-    window.history.replaceState(null, "", window.location.pathname);
-    setInput(data.input);
-    setProposal(data.proposal);
-    setBranding(data.branding);
-    setFeedbackComments(data.comments);
-    setSharedView(null);
-    setShareUrl(null);
-    setTab("builder");
-    window.scrollTo({ top: 0, behavior: "smooth" });
-    setToast(data.comments.length ? `Loaded ${data.comments.length} client comment${data.comments.length === 1 ? "" : "s"}` : "Opened in builder");
-  }
+  useEffect(() => {
+    if (sharedView) {
+      const sender =
+        sharedView.branding.businessName && sharedView.branding.businessName !== "Your Studio"
+          ? sharedView.branding.businessName
+          : sharedView.branding.freelancerName;
+      document.title = `${sharedView.input.projectTitle || "Proposal"} — ${sender}`;
+    } else {
+      document.title = "ProposalPilot | Turn briefs into winning proposals";
+    }
+  }, [sharedView]);
 
   function resolveFeedback(id: string) {
     setFeedbackComments((prev) => prev.map((c) => (c.id === id ? { ...c, resolved: true } : c)));
@@ -307,7 +296,7 @@ export default function Home() {
     }
   }
 
-  // Interactive client portal (from a shared link)
+  // Clean client-only view (from a shared link) — no app navigation or builder controls
   if (sharedView) {
     return (
       <>
@@ -321,8 +310,6 @@ export default function Home() {
           onDownloadPdf={(acceptance?: Acceptance) =>
             downloadProposalPdf(sharedView.input, sharedView.proposal, sharedView.branding, acceptance)
           }
-          onOpenInBuilder={openFeedbackInBuilder}
-          onExit={exitSharedView}
         />
         {toast && <Toast message={toast} />}
       </>

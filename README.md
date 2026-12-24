@@ -9,14 +9,15 @@ Built as a high-value demo project for freelance profiles (e.g., Contra) to show
 - **Paste-a-brief parser:** paste a messy client email or discovery notes and auto-extract client, project, goals, deliverables, budget, timeline, and industry (heuristic offline parser + optional AI via `/api/parse`)
 - **Niche templates:** Web & Product, Brand & Design, Growth & Marketing, AI & Automation, or Custom
 - **Proposal Quality Score:** live 8-point audit with one-click fixes for missing metrics, vague scope, timeline, and pricing
-- **Interactive client portal:** shared links let the client choose a pricing tier, toggle add-ons (rush delivery, extra revisions, walkthrough, support), see live totals and payment milestones, sign with a typed signature, and download a signed PDF
-- **Inline client feedback & revision loop:** clients can leave section-level comments/questions in the portal; the feedback travels back in a shareable URL, appears in the builder, and supports one-click “Add to deliverables” and “Resolve”
+- **Clean, branded client view:** shared links hide all app navigation and builder controls — clients see only your branded header, the proposal, and client actions
+- **Interactive client acceptance:** choose a pricing tier, toggle add-ons (rush delivery, extra revisions, walkthrough, support), see live totals and payment milestones, sign with a typed signature, and download a signed PDF
+- **Inline client notes & revision loop:** clients can add section-level notes/questions; they travel back in the URL, appear in your builder, and support one-click “Add to deliverables” and “Resolve”
 - **Brief intake:** client, project, industry, goals, deliverables, timeline, tone, target budget, payment terms
 - **Smart pricing engine:** generates Starter / Standard / Premium tiers from a numeric budget, currency (`$`, `£`, `€`), and payment milestones (`50/50`, `40/30/30`, `100% upfront`)
 - **Fully editable proposal:** click any line in the preview to edit; add or remove deliverables, phases, inclusions, assumptions, and next steps
 - **Custom branding:** your name, business/studio, email, initials, and accent color (saved locally)
 - **Proposal library:** saved in browser localStorage with search, status tracking (Draft / Sent / Accepted / Declined), reopen, duplicate, and delete
-- **Shareable client link:** generates a read-only URL containing the proposal, with a one-click **Accept & reply by email** action — no backend required
+- **Shareable client link:** generates a URL containing the proposal and your branding, with **Accept & reply by email** — no backend required
 - **Exports:** one-click **branded PDF download** (generated client-side with your colors/branding, pricing cards, milestones, and page numbers), copy as Markdown, download `.md`, or print
 - **Optional real AI:** if `OPENAI_API_KEY` is configured, the API uses OpenAI to refine the proposal wording; otherwise a smart deterministic generator runs locally
 

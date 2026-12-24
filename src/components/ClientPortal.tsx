@@ -23,13 +23,6 @@ type Props = {
   comments: ProposalComment[];
   onCommentsChange: (next: ProposalComment[]) => void;
   onDownloadPdf: (acceptance?: Acceptance) => void;
-  onOpenInBuilder: (data: {
-    input: ProposalInput;
-    proposal: ProposalOutput;
-    branding: Branding;
-    comments: ProposalComment[];
-  }) => void;
-  onExit: () => void;
 };
 
 function milestoneBreakdown(total: number, currency: ProposalInput["currency"], terms: ProposalInput["paymentTerms"]) {
@@ -51,8 +44,6 @@ export default function ClientPortal({
   comments,
   onCommentsChange,
   onDownloadPdf,
-  onOpenInBuilder,
-  onExit,
 }: Props) {
   const storageKey = `proposalpilot:acceptance:${shareKey.slice(0, 40)}`;
   const [tierIndex, setTierIndex] = useState(1);
@@ -107,19 +98,6 @@ export default function ClientPortal({
     syncFeedbackUrl(next);
   }
 
-  function resolveComment(id: string) {
-    const next = comments.map((c) => (c.id === id ? { ...c, resolved: true } : c));
-    onCommentsChange(next);
-    syncFeedbackUrl(next);
-  }
-
-  async function copyFeedbackLink() {
-    const encoded = encodeSharePayload({ input, proposal, branding, comments });
-    const url = `${window.location.origin}${window.location.pathname}#p=${encoded}`;
-    await navigator.clipboard.writeText(url);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1800);
-  }
 
   function handleAccept() {
     if (!signature.trim()) return;
@@ -156,47 +134,30 @@ export default function ClientPortal({
   }
 
   return (
-    <main className="min-h-screen py-8 px-4 print:p-0">
+    <main className="min-h-screen bg-[#f7f9fc] py-8 px-4 print:p-0 print:bg-white">
       <div className="mx-auto max-w-3xl">
-        <div className="no-print mb-4 flex flex-wrap items-center justify-between gap-3">
-          <span className="text-xs font-medium text-slate-500">
-            Client portal · select a package, leave feedback & sign online
-            {comments.some((c) => !c.resolved) && (
-              <span className="ml-2 px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-semibold">
-                {comments.filter((c) => !c.resolved).length} comment{comments.filter((c) => !c.resolved).length === 1 ? "" : "s"}
-              </span>
-            )}
-          </span>
-          <div className="flex flex-wrap items-center gap-4">
-            <button
-              onClick={copyFeedbackLink}
-              className="text-xs text-slate-600 hover:text-slate-900 underline underline-offset-4"
+        <header className="no-print mb-6 flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-4">
+          <div className="flex items-center gap-3">
+            <span
+              className="h-9 w-9 rounded-lg grid place-items-center text-xs font-bold text-white shrink-0"
+              style={{ backgroundColor: accent }}
             >
-              {copied ? "Feedback link copied!" : "Copy feedback link"}
-            </button>
-            <button
-              onClick={() => onOpenInBuilder({ input, proposal, branding, comments })}
-              className="text-xs font-medium text-brand-700 hover:text-brand-600"
-            >
-              Open in builder →
-            </button>
-            <button
-              onClick={() => onDownloadPdf(accepted ?? undefined)}
-              className="text-xs text-slate-600 hover:text-slate-900 underline underline-offset-4"
-            >
-              {accepted ? "Download signed PDF" : "Download PDF"}
-            </button>
-            <button onClick={onExit} className="text-xs text-slate-600 hover:text-slate-900 underline underline-offset-4">
-              Back to builder
-            </button>
+              {(branding.initials || sender.slice(0, 2)).toUpperCase().slice(0, 3)}
+            </span>
+            <div>
+              <p className="text-sm font-semibold text-slate-900">{sender}</p>
+              <p className="text-xs text-slate-500">
+                Prepared for {input.clientName || "you"}{branding.email ? ` · ${branding.email}` : ""}
+              </p>
+            </div>
           </div>
-        </div>
-
-        {comments.some((c) => !c.resolved) && (
-          <div className="no-print mb-4 rounded-xl border border-amber-200 bg-amber-50/70 px-4 py-3 text-xs text-amber-900">
-            <strong>Feedback for {sender}:</strong> Click “+ Comment” next to any section below to ask a question or request a change, then send the feedback link back.
-          </div>
-        )}
+          <button
+            onClick={() => onDownloadPdf(accepted ?? undefined)}
+            className="px-3.5 py-2 text-xs font-medium rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
+          >
+            {accepted ? "Download signed PDF" : "Download PDF"}
+          </button>
+        </header>
 
         {!accepted && (
           <div className="no-print bg-white border rounded-2xl shadow-soft p-5 sm:p-6 mb-5">
@@ -346,9 +307,9 @@ export default function ClientPortal({
             input={input}
             proposal={proposal}
             branding={branding}
+            clientView
             comments={comments}
             onAddComment={addComment}
-            onResolveComment={resolveComment}
           />
         </div>
       </div>

@@ -108,7 +108,7 @@ export default function ProposalPreview({
         }}
         className="no-print text-[11px] font-medium text-slate-500 hover:text-brand-700 transition-colors"
       >
-        {count > 0 ? `💬 ${count}` : "+ Comment"}
+        {count > 0 ? `💬 ${count}` : clientView ? "+ Add a note" : "+ Comment"}
       </button>
     );
   }
@@ -128,11 +128,11 @@ export default function ProposalPreview({
           >
             <div>
               <p className="font-medium text-slate-800">
-                {c.author || "Client"} <span className="font-normal text-slate-400">· {sectionLabels[c.section]} · {new Date(c.createdAt).toLocaleDateString()}</span>
+                {clientView ? "Your note" : c.author || "Client"} <span className="font-normal text-slate-400">· {sectionLabels[c.section]} · {new Date(c.createdAt).toLocaleDateString()}</span>
               </p>
               <p className={`mt-0.5 ${c.resolved ? "line-through" : ""}`}>{c.text}</p>
             </div>
-            {onResolveComment && !c.resolved && (
+            {!clientView && onResolveComment && !c.resolved && (
               <button
                 onClick={() => onResolveComment(c.id)}
                 className="shrink-0 text-[11px] font-medium text-emerald-700 hover:text-emerald-800"
@@ -140,7 +140,7 @@ export default function ProposalPreview({
                 Resolve
               </button>
             )}
-            {c.resolved && <span className="shrink-0 text-[11px] text-emerald-600">✓ Resolved</span>}
+            {!clientView && c.resolved && <span className="shrink-0 text-[11px] text-emerald-600">✓ Resolved</span>}
           </div>
         ))}
         {openComposer && (
@@ -165,7 +165,7 @@ export default function ProposalPreview({
                 className="px-3 py-1 text-xs font-medium rounded-md text-white disabled:opacity-40"
                 style={{ backgroundColor: accent }}
               >
-                Post comment
+                {clientView ? "Save note" : "Post comment"}
               </button>
             </div>
           </div>
