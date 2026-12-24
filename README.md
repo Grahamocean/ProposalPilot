@@ -6,7 +6,11 @@ Built as a high-value demo project for freelance profiles (e.g., Contra) to show
 
 ## What it does
 
+- **Paste-a-brief parser:** paste a messy client email or discovery notes and auto-extract client, project, goals, deliverables, budget, timeline, and industry (heuristic offline parser + optional AI via `/api/parse`)
 - **Niche templates:** Web & Product, Brand & Design, Growth & Marketing, AI & Automation, or Custom
+- **Proposal Quality Score:** live 8-point audit with one-click fixes for missing metrics, vague scope, timeline, and pricing
+- **Interactive client portal:** shared links let the client choose a pricing tier, toggle add-ons (rush delivery, extra revisions, walkthrough, support), see live totals and payment milestones, sign with a typed signature, and download a signed PDF
+- **Inline client feedback & revision loop:** clients can leave section-level comments/questions in the portal; the feedback travels back in a shareable URL, appears in the builder, and supports one-click “Add to deliverables” and “Resolve”
 - **Brief intake:** client, project, industry, goals, deliverables, timeline, tone, target budget, payment terms
 - **Smart pricing engine:** generates Starter / Standard / Premium tiers from a numeric budget, currency (`$`, `£`, `€`), and payment milestones (`50/50`, `40/30/30`, `100% upfront`)
 - **Fully editable proposal:** click any line in the preview to edit; add or remove deliverables, phases, inclusions, assumptions, and next steps
@@ -29,7 +33,7 @@ Built as a high-value demo project for freelance profiles (e.g., Contra) to show
 - TypeScript
 - Tailwind CSS
 - jsPDF (client-side branded PDF generation)
-- Browser localStorage + URL-encoded share links
+- Browser localStorage + URL-encoded share links (carrying proposal state, comments, and acceptance)
 - Optional OpenAI API
 
 ## Getting started
@@ -72,15 +76,21 @@ npm run start
 src/
   app/
     api/generate/route.ts   # Proposal generation endpoint (optional OpenAI)
+    api/parse/route.ts      # Brief extraction endpoint (optional OpenAI)
     globals.css             # Global styles + print rules
     layout.tsx              # App layout, font, metadata
-    page.tsx                # Main app (builder, library, branding, shared client view)
+    page.tsx                # Main app (builder, library, branding, shared client portal)
   components/
     BrandingPanel.tsx       # Branding settings
+    BriefParserModal.tsx    # Paste-an-email brief extraction UI
+    ClientPortal.tsx        # Interactive client selection + signing portal
     ProposalLibrary.tsx     # Saved proposals dashboard
     ProposalPreview.tsx     # Editable / read-only proposal document
+    QualityAudit.tsx        # Quality score & one-click fixes
   lib/
-    proposal.ts             # Types, templates, pricing, generator, markdown, share links
+    audit.ts                # Proposal quality checks
+    parser.ts               # Heuristic brief parser
+    proposal.ts             # Types, templates, pricing, add-ons, generator, share links
     pdf.ts                  # Branded PDF document builder (jsPDF)
     storage.ts              # localStorage helpers
 ```

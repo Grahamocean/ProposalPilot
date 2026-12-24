@@ -1,6 +1,14 @@
 "use client";
 
-import { calculatePricing, type Branding, type ProposalInput, type ProposalOutput } from "@/lib/proposal";
+import { useState } from "react";
+import {
+  calculatePricing,
+  type Branding,
+  type CommentSection,
+  type ProposalComment,
+  type ProposalInput,
+  type ProposalOutput,
+} from "@/lib/proposal";
 
 type Props = {
   input: ProposalInput;
@@ -10,6 +18,9 @@ type Props = {
   onChange?: (next: ProposalOutput) => void;
   clientView?: boolean;
   onAccept?: () => void;
+  comments?: ProposalComment[];
+  onAddComment?: (section: CommentSection, text: string) => void;
+  onResolveComment?: (id: string) => void;
 };
 
 const fieldClass =
@@ -18,14 +29,23 @@ const fieldClass =
 const inputClass =
   "w-full rounded-md border border-transparent bg-transparent px-1.5 py-0.5 -mx-1.5 text-sm text-slate-700 hover:border-slate-200 focus:border-brand-500 focus:bg-white focus:outline-none transition-colors";
 
-function SectionTitle({ children, hint }: { children: React.ReactNode; hint?: string }) {
+function SectionTitle({ children, hint, action }: { children: React.ReactNode; hint?: string; action?: React.ReactNode }) {
   return (
     <div className="flex items-center justify-between gap-2 mb-2">
       <h3 className="text-[11px] font-semibold uppercase tracking-[0.12em] text-slate-500">{children}</h3>
-      {hint && <span className="text-[11px] text-slate-400">{hint}</span>}
+      {action ?? (hint && <span className="text-[11px] text-slate-400">{hint}</span>)}
     </div>
   );
 }
+
+const sectionLabels: Record<CommentSection, string> = {
+  overview: "Overview",
+  scope: "Scope of Work",
+  timeline: "Timeline",
+  pricing: "Pricing Options",
+  assumptions: "Assumptions",
+  nextSteps: "Next Steps",
+};
 
 function SmallRemove({ onClick, label }: { onClick: () => void; label: string }) {
   return (
@@ -61,14 +81,97 @@ export default function ProposalPreview({
   onChange,
   clientView = false,
   onAccept,
+  comments = [],
+  onAddComment,
+  onResolveComment,
 }: Props) {
   const { milestones } = calculatePricing(input);
   const accent = branding.accent || "#1f63d1";
   const sender = branding.businessName && branding.businessName !== "Your Studio" ? branding.businessName : branding.freelancerName;
   const today = new Date().toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" });
+  const [activeCommentSection, setActiveCommentSection] = useState<CommentSection | null>(null);
+  const [commentDraft, setCommentDraft] = useState("");
 
   function update(patch: Partial<ProposalOutput>) {
     onChange?.({ ...proposal, ...patch });
+  }
+
+  function commentControl(section: CommentSection) {
+    if (!onAddComment) return null;
+    const count = comments.filter((c) => c.section === section && !c.resolved).length;
+    return (
+      <button
+        type="button"
+        onClick={() => {
+          setActiveCommentSection(activeCommentSection === section ? null : section);
+          setCommentDraft("");
+        }}
+        className="no-print text-[11px] font-medium text-slate-500 hover:text-brand-700 transition-colors"
+      >
+        {count > 0 ? `💬 ${count}` : "+ Comment"}
+      </button>
+    );
+  }
+
+  function renderComments(section: CommentSection) {
+    const items = comments.filter((c) => c.section === section);
+    const openComposer = activeCommentSection === section && onAddComment;
+    if (!items.length && !openComposer) return null;
+    return (
+      <div className="no-print mt-3 space-y-2">
+        {items.map((c) => (
+          <div
+            key={c.id}
+            className={`rounded-lg border px-3 py-2 text-xs flex items-start justify-between gap-3 ${
+              c.resolved ? "border-slate-100 bg-slate-50/70 text-slate-400" : "border-amber-200 bg-amber-50/70 text-slate-700"
+            }`}
+          >
+            <div>
+              <p className="font-medium text-slate-800">
+                {c.author || "Client"} <span className="font-normal text-slate-400">· {sectionLabels[c.section]} · {new Date(c.createdAt).toLocaleDateString()}</span>
+              </p>
+              <p className={`mt-0.5 ${c.resolved ? "line-through" : ""}`}>{c.text}</p>
+            </div>
+            {onResolveComment && !c.resolved && (
+              <button
+                onClick={() => onResolveComment(c.id)}
+                className="shrink-0 text-[11px] font-medium text-emerald-700 hover:text-emerald-800"
+              >
+                Resolve
+              </button>
+            )}
+            {c.resolved && <span className="shrink-0 text-[11px] text-emerald-600">✓ Resolved</span>}
+          </div>
+        ))}
+        {openComposer && (
+          <div className="rounded-lg border border-brand-200 bg-brand-50/40 p-2.5">
+            <textarea
+              rows={2}
+              autoFocus
+              value={commentDraft}
+              onChange={(e) => setCommentDraft(e.target.value)}
+              placeholder={`Ask a question or request a change on ${sectionLabels[section].toLowerCase()}…`}
+              className="w-full rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs focus:outline-none focus:border-brand-500"
+            />
+            <div className="flex items-center justify-end gap-2 mt-2">
+              <button onClick={() => setActiveCommentSection(null)} className="text-xs text-slate-500 hover:text-slate-700">Cancel</button>
+              <button
+                disabled={!commentDraft.trim()}
+                onClick={() => {
+                  onAddComment?.(section, commentDraft.trim());
+                  setCommentDraft("");
+                  setActiveCommentSection(null);
+                }}
+                className="px-3 py-1 text-xs font-medium rounded-md text-white disabled:opacity-40"
+                style={{ backgroundColor: accent }}
+              >
+                Post comment
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+    );
   }
 
   function updateListItem(key: "scope" | "assumptions" | "nextSteps", index: number, value: string) {
@@ -127,7 +230,7 @@ export default function ProposalPreview({
       </div>
 
       <section className="mb-6">
-        <SectionTitle>Overview</SectionTitle>
+        <SectionTitle action={commentControl("overview")}>Overview</SectionTitle>
         {editable ? (
           <textarea
             rows={4}
@@ -138,10 +241,11 @@ export default function ProposalPreview({
         ) : (
           <p className="text-sm text-slate-700 leading-relaxed">{proposal.overview}</p>
         )}
+        {renderComments("overview")}
       </section>
 
       <section className="mb-6">
-        <SectionTitle hint={editable ? "click any line to edit" : undefined}>Scope of Work</SectionTitle>
+        <SectionTitle action={commentControl("scope") ?? (editable ? <span className="text-[11px] text-slate-400">click any line to edit</span> : undefined)}>Scope of Work</SectionTitle>
         <ul className="space-y-1.5">
           {proposal.scope.map((item, i) => (
             <li key={i} className="flex items-start gap-2">
@@ -158,10 +262,11 @@ export default function ProposalPreview({
           ))}
         </ul>
         {editable && <AddLine label="Add deliverable" onClick={() => addListItem("scope")} />}
+        {renderComments("scope")}
       </section>
 
       <section className="mb-6">
-        <SectionTitle>Timeline</SectionTitle>
+        <SectionTitle action={commentControl("timeline")}>Timeline</SectionTitle>
         <div className="space-y-2.5">
           {proposal.timeline.map((t, i) => (
             <div key={i} className="flex flex-col sm:flex-row sm:gap-4 gap-1 text-sm">
@@ -219,10 +324,11 @@ export default function ProposalPreview({
             onClick={() => update({ timeline: [...proposal.timeline, { phase: "New phase", duration: "Week", details: "Describe the work in this phase." }] })}
           />
         )}
+        {renderComments("timeline")}
       </section>
 
       <section className="mb-6">
-        <SectionTitle>Pricing Options</SectionTitle>
+        <SectionTitle action={commentControl("pricing")}>Pricing Options</SectionTitle>
         <div className="grid sm:grid-cols-3 gap-3">
           {proposal.pricing.map((p, i) => (
             <div
@@ -308,10 +414,11 @@ export default function ProposalPreview({
             ))}
           </div>
         )}
+        {renderComments("pricing")}
       </section>
 
       <section className="mb-6">
-        <SectionTitle>Assumptions</SectionTitle>
+        <SectionTitle action={commentControl("assumptions")}>Assumptions</SectionTitle>
         <ul className="space-y-1.5">
           {proposal.assumptions.map((item, i) => (
             <li key={i} className="flex items-start gap-2">
@@ -328,10 +435,11 @@ export default function ProposalPreview({
           ))}
         </ul>
         {editable && <AddLine label="Add assumption" onClick={() => addListItem("assumptions")} />}
+        {renderComments("assumptions")}
       </section>
 
       <section>
-        <SectionTitle>Next Steps</SectionTitle>
+        <SectionTitle action={commentControl("nextSteps")}>Next Steps</SectionTitle>
         <ol className="space-y-1.5">
           {proposal.nextSteps.map((item, i) => (
             <li key={i} className="flex items-start gap-2.5">
@@ -353,6 +461,7 @@ export default function ProposalPreview({
           ))}
         </ol>
         {editable && <AddLine label="Add step" onClick={() => addListItem("nextSteps")} />}
+        {renderComments("nextSteps")}
       </section>
 
       {clientView && onAccept && (

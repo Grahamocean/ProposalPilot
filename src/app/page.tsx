@@ -2,8 +2,12 @@
 
 import { useEffect, useMemo, useState } from "react";
 import BrandingPanel from "@/components/BrandingPanel";
+import BriefParserModal from "@/components/BriefParserModal";
+import ClientPortal from "@/components/ClientPortal";
 import ProposalLibrary from "@/components/ProposalLibrary";
 import ProposalPreview from "@/components/ProposalPreview";
+import QualityAudit from "@/components/QualityAudit";
+import { auditProposal } from "@/lib/audit";
 import {
   createId,
   decodeSharePayload,
@@ -17,6 +21,8 @@ import {
   type Branding,
   type ProposalInput,
   type ProposalOutput,
+  type Acceptance,
+  type ProposalComment,
   type ProposalStatus,
   type SavedProposal,
   type TemplateId,
@@ -43,10 +49,14 @@ export default function Home() {
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [shareUrl, setShareUrl] = useState<string | null>(null);
+  const [shareKey, setShareKey] = useState("");
+  const [parserOpen, setParserOpen] = useState(false);
+  const [feedbackComments, setFeedbackComments] = useState<ProposalComment[]>([]);
   const [sharedView, setSharedView] = useState<{
     input: ProposalInput;
     proposal: ProposalOutput;
     branding: Branding;
+    comments: ProposalComment[];
   } | null>(null);
   const [hydrated, setHydrated] = useState(false);
 
@@ -55,8 +65,13 @@ export default function Home() {
     setBranding(loadBranding());
     const hash = window.location.hash;
     if (hash.startsWith("#p=")) {
-      const decoded = decodeSharePayload(hash.slice(3));
-      if (decoded) setSharedView(decoded);
+      const key = hash.slice(3);
+      const decoded = decodeSharePayload(key);
+      if (decoded) {
+        setSharedView(decoded);
+        setShareKey(key);
+        setFeedbackComments(decoded.comments);
+      }
     }
     setHydrated(true);
   }, []);
@@ -79,6 +94,8 @@ export default function Home() {
     if (!proposal) return "";
     return proposalToMarkdown(input, proposal, branding);
   }, [input, proposal, branding]);
+
+  const audit = useMemo(() => (proposal ? auditProposal(input, proposal) : null), [input, proposal]);
 
   function update<K extends keyof ProposalInput>(key: K, value: ProposalInput[K]) {
     setInput((prev) => ({ ...prev, [key]: value }));
@@ -112,6 +129,7 @@ export default function Home() {
     setLoading(true);
     setError(null);
     setShareUrl(null);
+    setFeedbackComments([]);
     try {
       const res = await fetch("/api/generate", {
         method: "POST",
@@ -167,6 +185,7 @@ export default function Home() {
     setBranding(item.branding);
     setCurrentId(item.id);
     setShareUrl(null);
+    setFeedbackComments([]);
     setError(null);
     setTab("builder");
     window.scrollTo({ top: 0, behavior: "smooth" });
@@ -200,16 +219,60 @@ export default function Home() {
 
   function createShareLink() {
     if (!proposal) return;
-    const encoded = encodeSharePayload({ input, proposal, branding });
+    const encoded = encodeSharePayload({ input, proposal, branding, comments: feedbackComments });
+    setShareKey(encoded);
     const url = `${window.location.origin}${window.location.pathname}#p=${encoded}`;
     setShareUrl(url);
     navigator.clipboard?.writeText(url).catch(() => {});
-    setToast("Client link copied to clipboard");
+    setToast("Client portal link copied to clipboard");
+  }
+
+  function applyParsedBrief(fields: Partial<ProposalInput>) {
+    setInput((prev) => ({ ...prev, ...fields }));
+    setToast("Brief filled from pasted text");
+  }
+
+  function handleAuditFix(field: "goals" | "deliverables" | "timeline" | "budget" | "overview", value: string) {
+    if (field === "overview") {
+      if (proposal) persistProposal({ ...proposal, overview: value });
+      setToast("Overview updated — regenerate for a refreshed draft");
+    } else {
+      update(field, value);
+      setToast("Brief updated — regenerate to apply");
+    }
   }
 
   function exitSharedView() {
     window.history.replaceState(null, "", window.location.pathname);
     setSharedView(null);
+  }
+
+  function openFeedbackInBuilder(data: {
+    input: ProposalInput;
+    proposal: ProposalOutput;
+    branding: Branding;
+    comments: ProposalComment[];
+  }) {
+    window.history.replaceState(null, "", window.location.pathname);
+    setInput(data.input);
+    setProposal(data.proposal);
+    setBranding(data.branding);
+    setFeedbackComments(data.comments);
+    setSharedView(null);
+    setShareUrl(null);
+    setTab("builder");
+    window.scrollTo({ top: 0, behavior: "smooth" });
+    setToast(data.comments.length ? `Loaded ${data.comments.length} client comment${data.comments.length === 1 ? "" : "s"}` : "Opened in builder");
+  }
+
+  function resolveFeedback(id: string) {
+    setFeedbackComments((prev) => prev.map((c) => (c.id === id ? { ...c, resolved: true } : c)));
+  }
+
+  function addCommentToDeliverables(text: string) {
+    const cleaned = text.replace(/^(?:please\s+)?(?:add|include|can we add|could you add)\s+/i, "").trim();
+    update("deliverables", [...input.deliverables.split("\n").filter(Boolean), cleaned].join("\n"));
+    setToast("Added to deliverables — regenerate to apply");
   }
 
   async function handleCopy() {
@@ -244,44 +307,25 @@ export default function Home() {
     }
   }
 
-  // Standalone read-only client view (from a shared link)
+  // Interactive client portal (from a shared link)
   if (sharedView) {
-    const { input: ci, proposal: cp, branding: cb } = sharedView;
-    const sender = cb.businessName !== "Your Studio" ? cb.businessName : cb.freelancerName;
-    const chosenTier = cp.pricing[1]?.price ?? "the agreed package";
-    const mailto = `mailto:${cb.email || ""}?subject=${encodeURIComponent(`Proposal Accepted: ${ci.projectTitle}`)}&body=${encodeURIComponent(
-      `Hi ${sender},\n\nI've reviewed the proposal for "${ci.projectTitle}" and I'd like to proceed with the ${cp.pricing[1]?.name || "Standard"} package (${chosenTier}).\n\nLooking forward to getting started!\n\nBest,\n${ci.clientName}`
-    )}`;
-
     return (
-      <main className="min-h-screen py-8 px-4 print:p-0">
-        <div className="mx-auto max-w-3xl">
-          <div className="no-print mb-4 flex items-center justify-between gap-3">
-            <span className="text-xs font-medium text-slate-500">Client view · read-only</span>
-            <div className="flex items-center gap-4">
-              <button
-                onClick={() => downloadProposalPdf(sharedView.input, sharedView.proposal, sharedView.branding)}
-                className="text-xs text-slate-600 hover:text-slate-900 underline underline-offset-4"
-              >
-                Download PDF
-              </button>
-              <button onClick={exitSharedView} className="text-xs text-slate-600 hover:text-slate-900 underline underline-offset-4">
-                Back to builder
-              </button>
-            </div>
-          </div>
-          <div className="bg-white border rounded-2xl shadow-soft p-6 sm:p-10 print:border-0 print:shadow-none print:p-0">
-            <ProposalPreview
-              input={ci}
-              proposal={cp}
-              branding={cb}
-              clientView
-              onAccept={() => (window.location.href = mailto)}
-            />
-          </div>
-        </div>
+      <>
+        <ClientPortal
+          input={sharedView.input}
+          proposal={sharedView.proposal}
+          branding={sharedView.branding}
+          shareKey={shareKey}
+          comments={feedbackComments}
+          onCommentsChange={setFeedbackComments}
+          onDownloadPdf={(acceptance?: Acceptance) =>
+            downloadProposalPdf(sharedView.input, sharedView.proposal, sharedView.branding, acceptance)
+          }
+          onOpenInBuilder={openFeedbackInBuilder}
+          onExit={exitSharedView}
+        />
         {toast && <Toast message={toast} />}
-      </main>
+      </>
     );
   }
 
@@ -343,17 +387,17 @@ export default function Home() {
                 Start from a niche template, set your pricing, fine-tune every word, and send a branded proposal your client can accept in one click.
               </p>
               <div className="mt-6 flex flex-wrap gap-3 text-sm text-slate-600">
-                <span className="inline-flex items-center gap-2 rounded-lg bg-white border px-3 py-2"><span className="text-green-600">●</span> Niche templates</span>
-                <span className="inline-flex items-center gap-2 rounded-lg bg-white border px-3 py-2"><span className="text-green-600">●</span> Editable drafts</span>
-                <span className="inline-flex items-center gap-2 rounded-lg bg-white border px-3 py-2"><span className="text-green-600">●</span> Shareable client link</span>
+                <span className="inline-flex items-center gap-2 rounded-lg bg-white border px-3 py-2"><span className="text-green-600">●</span> Paste an email to start</span>
+                <span className="inline-flex items-center gap-2 rounded-lg bg-white border px-3 py-2"><span className="text-green-600">●</span> Live quality score</span>
+                <span className="inline-flex items-center gap-2 rounded-lg bg-white border px-3 py-2"><span className="text-green-600">●</span> Client signs online</span>
               </div>
             </div>
             <div className="bg-white/80 border rounded-2xl p-6 shadow-soft">
               <p className="text-sm font-medium text-slate-900 mb-3">How it works</p>
               <ol className="space-y-3 text-sm text-slate-600">
-                <li className="flex gap-3"><span className="mt-0.5 h-5 w-5 rounded-full bg-brand-50 text-brand-700 grid place-items-center text-xs font-semibold">1</span><span><strong className="text-slate-800">Pick a template</strong> — choose your service type and fill in the client brief.</span></li>
-                <li className="flex gap-3"><span className="mt-0.5 h-5 w-5 rounded-full bg-brand-50 text-brand-700 grid place-items-center text-xs font-semibold">2</span><span><strong className="text-slate-800">Generate & fine-tune</strong> — edit any section, deliverable, or price directly in the preview.</span></li>
-                <li className="flex gap-3"><span className="mt-0.5 h-5 w-5 rounded-full bg-brand-50 text-brand-700 grid place-items-center text-xs font-semibold">3</span><span><strong className="text-slate-800">Share or export</strong> — send a branded client link, save as PDF, or copy Markdown.</span></li>
+                <li className="flex gap-3"><span className="mt-0.5 h-5 w-5 rounded-full bg-brand-50 text-brand-700 grid place-items-center text-xs font-semibold">1</span><span><strong className="text-slate-800">Paste or pick a template</strong> — drop in a client email and auto-extract the brief, or start from a niche template.</span></li>
+                <li className="flex gap-3"><span className="mt-0.5 h-5 w-5 rounded-full bg-brand-50 text-brand-700 grid place-items-center text-xs font-semibold">2</span><span><strong className="text-slate-800">Generate & polish</strong> — edit any line, check the quality score, and download a branded PDF.</span></li>
+                <li className="flex gap-3"><span className="mt-0.5 h-5 w-5 rounded-full bg-brand-50 text-brand-700 grid place-items-center text-xs font-semibold">3</span><span><strong className="text-slate-800">Share & close</strong> — the client picks a package, adds extras, and signs online.</span></li>
               </ol>
             </div>
           </div>
@@ -388,12 +432,20 @@ export default function Home() {
                   <h2 className="text-lg font-semibold text-slate-900">Project brief</h2>
                   <p className="text-sm text-slate-500">Pick a template, then add the client details.</p>
                 </div>
-                <button
-                  onClick={() => { setInput(defaultInput); setProposal(null); setCurrentId(null); setShareUrl(null); setError(null); }}
-                  className="text-sm text-slate-500 hover:text-slate-700"
-                >
-                  Reset
-                </button>
+                <div className="flex items-center gap-3">
+                  <button
+                    onClick={() => setParserOpen(true)}
+                    className="text-sm font-medium text-brand-700 hover:text-brand-600"
+                  >
+                    Paste brief
+                  </button>
+                  <button
+                    onClick={() => { setInput(defaultInput); setProposal(null); setCurrentId(null); setShareUrl(null); setFeedbackComments([]); setError(null); }}
+                    className="text-sm text-slate-500 hover:text-slate-700"
+                  >
+                    Reset
+                  </button>
+                </div>
               </div>
 
               <div className="mb-5">
@@ -520,10 +572,45 @@ export default function Home() {
 
               {shareUrl && (
                 <div className="no-print mb-4 rounded-lg border border-brand-200 bg-brand-50/60 px-3 py-2 text-xs">
-                  <p className="font-medium text-brand-800 mb-1">Client link ready (read-only, copied to clipboard)</p>
+                  <p className="font-medium text-brand-800 mb-1">Interactive client portal link (copied to clipboard)</p>
                   <input readOnly value={shareUrl} onFocus={(e) => e.target.select()} className="w-full bg-white/80 border border-brand-200 rounded px-2 py-1 text-[11px] text-slate-600" />
                 </div>
               )}
+
+              {feedbackComments.length > 0 && (
+                <div className="no-print mb-4 rounded-xl border border-amber-200 bg-amber-50/60 px-4 py-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                    <p className="text-sm font-semibold text-amber-900">
+                      Client feedback ({feedbackComments.filter((c) => !c.resolved).length} open)
+                    </p>
+                    <button onClick={() => setFeedbackComments([])} className="text-xs text-amber-800 hover:text-amber-950 underline underline-offset-2">
+                      Clear feedback
+                    </button>
+                  </div>
+                  <ul className="space-y-2">
+                    {feedbackComments.map((c) => (
+                      <li key={c.id} className={`text-xs rounded-lg border px-3 py-2 flex flex-wrap items-start justify-between gap-2 ${c.resolved ? "bg-white/50 border-slate-100 text-slate-400" : "bg-white border-amber-200 text-slate-700"}`}>
+                        <div>
+                          <p className="font-medium text-slate-800">{sectionTitle(c.section)} <span className="font-normal text-slate-400">· {c.author}</span></p>
+                          <p className={`mt-0.5 ${c.resolved ? "line-through" : ""}`}>{c.text}</p>
+                        </div>
+                        {!c.resolved && (
+                          <div className="flex items-center gap-2 shrink-0">
+                            <button onClick={() => addCommentToDeliverables(c.text)} className="px-2 py-1 rounded border border-brand-200 text-brand-700 hover:bg-brand-50 font-medium">
+                              Add to deliverables
+                            </button>
+                            <button onClick={() => resolveFeedback(c.id)} className="px-2 py-1 rounded border border-emerald-200 text-emerald-700 hover:bg-emerald-50 font-medium">
+                              Resolve
+                            </button>
+                          </div>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              {audit && <QualityAudit audit={audit} input={input} onFix={handleAuditFix} />}
 
               {!proposal ? (
                 <div className="no-print h-[420px] grid place-items-center text-center border border-dashed rounded-xl bg-slate-50/60 p-8">
@@ -540,6 +627,8 @@ export default function Home() {
                   branding={branding}
                   editable
                   onChange={persistProposal}
+                  comments={feedbackComments}
+                  onResolveComment={resolveFeedback}
                 />
               )}
             </div>
@@ -554,9 +643,25 @@ export default function Home() {
         </div>
       </footer>
 
+      {parserOpen && (
+        <BriefParserModal onClose={() => setParserOpen(false)} onApply={applyParsedBrief} />
+      )}
+
       {toast && <Toast message={toast} />}
     </main>
   );
+}
+
+function sectionTitle(section: ProposalComment["section"]) {
+  const labels: Record<ProposalComment["section"], string> = {
+    overview: "Overview",
+    scope: "Scope of Work",
+    timeline: "Timeline",
+    pricing: "Pricing Options",
+    assumptions: "Assumptions",
+    nextSteps: "Next Steps",
+  };
+  return labels[section] ?? section;
 }
 
 function Toast({ message }: { message: string }) {

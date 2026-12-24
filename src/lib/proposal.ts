@@ -391,6 +391,7 @@ export function encodeSharePayload(data: {
   input: ProposalInput;
   proposal: ProposalOutput;
   branding: Branding;
+  comments?: ProposalComment[];
 }): string {
   const json = JSON.stringify(data);
   const bytes = new TextEncoder().encode(json);
@@ -405,6 +406,7 @@ export function decodeSharePayload(encoded: string): {
   input: ProposalInput;
   proposal: ProposalOutput;
   branding: Branding;
+  comments: ProposalComment[];
 } | null {
   try {
     const base64 = encoded.replace(/-/g, "+").replace(/_/g, "/");
@@ -416,6 +418,7 @@ export function decodeSharePayload(encoded: string): {
       input: parsed.input,
       proposal: parsed.proposal,
       branding: parsed.branding ?? defaultBranding,
+      comments: Array.isArray(parsed.comments) ? parsed.comments : [],
     };
   } catch {
     return null;
@@ -449,6 +452,17 @@ export type Acceptance = {
   signature: string;
   clientName: string;
   acceptedAt: string;
+};
+
+export type CommentSection = "overview" | "scope" | "timeline" | "pricing" | "assumptions" | "nextSteps";
+
+export type ProposalComment = {
+  id: string;
+  section: CommentSection;
+  author: string;
+  text: string;
+  createdAt: string;
+  resolved: boolean;
 };
 
 export function calculateTierTotal(

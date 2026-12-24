@@ -12,13 +12,6 @@ function cleanLine(line: string): string {
   return line.replace(/^\s*(?:[-*•]|\d+[.)])\s*/, "").replace(/\s+/g, " ").trim();
 }
 
-function splitBullets(text: string): string[] {
-  return text
-    .split(/\n+/)
-    .map(cleanLine)
-    .filter((l) => l.length > 2);
-}
-
 function extractAmount(raw: string): { amount: string; currency: "$" | "£" | "€" } | null {
   const currencyMatch = raw.match(/([$£€])/);
   const currency = (currencyMatch?.[1] as "$" | "£" | "€") || "$";
@@ -32,15 +25,16 @@ function extractAmount(raw: string): { amount: string; currency: "$" | "£" | "�
 
 function extractClientName(text: string): string | null {
   const patterns = [
+    /\b(?:we(?:'re| are)|this is|our company is|company[:\s]+)\s+([A-Z][A-Za-z0-9&.' -]{2,45}?)(?:,|\s+(?:a|an|is|are|we|in|that)|\n|$)/i,
+    /(?:client|company|organization|business)[:\s]+([A-Za-z0-9&.' -]{2,40})/i,
+    /\b(?:at|from|for)\s+([A-Z][A-Za-z0-9&.' -]{2,35}?)(?:,|\s+(?:a|an|is|we|they|our)|[.\n]|$)/,
     /(?:hi|hello|dear|hey)\s+([A-Z][A-Za-z0-9&.' -]{1,40}?)(?:,|\n|!)/i,
-    /(?:for|at|from)\s+([A-Z][A-Za-z0-9&.' -]{1,35}?)(?:\s+(?:we|they|our|is|needs?|wants?|would|looking)|[,.\n]|$)/,
-    /(?:client|company|business)[:\s]+([A-Za-z0-9&.' -]{2,40})/i,
   ];
   for (const p of patterns) {
     const m = text.match(p);
     if (m) {
-      const candidate = m[1].trim().replace(/\s+(?:team|inc|llc|co)$/i, "").trim();
-      if (candidate && !/^(?:there|guys|team|all|hello|hi)$/i.test(candidate) && candidate.length > 1) {
+      const candidate = m[1].trim().replace(/\s+(?:team|inc|llc)$/i, "").trim();
+      if (candidate && !/^(?:there|guys|team|all|hello|hi|alex|morgan)$/i.test(candidate) && candidate.length > 2) {
         return candidate;
       }
     }
@@ -50,14 +44,14 @@ function extractClientName(text: string): string | null {
 
 function extractProjectTitle(text: string): string | null {
   const patterns = [
-    /(?:project|looking (?:for|to)|need (?:help (?:with|building)|a)|help (?:with|building)|build|create|redesign|develop)\s*:?\s*([A-Za-z0-9&'’/ -]{6,70}?)(?:[.,\n]|\s+(?:for|with|that|to|by|in|as|we|our|budget|timeline)|$)/i,
+    /(?:looking (?:for|to)|need (?:help (?:with|building)|a)|help (?:with|building)|build|create|redesign|develop|project)\s*:?\s*((?:a|an|the)?\s*[A-Za-z0-9&'’/ -]{6,70}?)(?:[.,\n]|\s+(?:for|with|that|to|by|in|as|we|our|budget|timeline)|$)/i,
     /(?:subject|re)\s*:\s*([A-Za-z0-9&'’/ -]{5,70})/i,
   ];
   for (const p of patterns) {
     const m = text.match(p);
     if (m) {
-      const candidate = m[1].trim();
-      if (candidate.length >= 6) return candidate.replace(/\s+/g, " ");
+      const candidate = m[1].trim().replace(/^(?:a|an|the)\s+/i, "");
+      if (candidate.length >= 6) return candidate.charAt(0).toUpperCase() + candidate.slice(1);
     }
   }
   return null;
@@ -81,12 +75,19 @@ function looksLikeGoal(line: string): boolean {
 }
 
 function looksLikeDeliverable(line: string): boolean {
-  return /\b(?:design|develop|build|integrat|setup|set up|wireframe|audit|copy|content|logo|landing page|website|app|dashboard|workflow|chatbot|agent|report|calendar|campaign|seo|analytics|cms|docs?|documentation|training|prototype|ui|ux|api|brand|guidelines|component|funnel|form)\b/i.test(line);
+  return /\b(?:design|develop|build|integrat|setup|set up|wireframe|audit|copy|content|logo|landing page|homepage|services page|website|app|dashboard|workflow|chatbot|agent|report|calendar|campaign|seo|analytics|cms|docs?|documentation|training|prototype|ui|ux|api|brand|guidelines|component|funnel|form|workshop)\b/i.test(line);
+}
+
+function isMetaLine(line: string): boolean {
+  return (
+    budgetRegex.test(line) ||
+    timelineRegex.test(line) ||
+    /^(?:hi|hello|hey|dear|thanks|thank you|best|regards|cheers|we(?:'re| are)|our company|looking for|i(?:'m| am))\b/i.test(line)
+  );
 }
 
 export function parseBriefText(raw: string): ParsedBrief {
   const text = raw.trim();
-  const lines = splitBullets(text);
   const extractedFields: string[] = [];
   const notes: string[] = [];
   const result: ParsedBrief = { extractedFields, notes };
@@ -99,7 +100,7 @@ export function parseBriefText(raw: string): ParsedBrief {
 
   const title = extractProjectTitle(text);
   if (title) {
-    result.projectTitle = title.charAt(0).toUpperCase() + title.slice(1);
+    result.projectTitle = title;
     extractedFields.push("Project title");
   }
 
@@ -127,10 +128,37 @@ export function parseBriefText(raw: string): ParsedBrief {
 
   const goals: string[] = [];
   const deliverables: string[] = [];
-  for (const line of lines) {
-    if (line.length < 8) continue;
-    if (looksLikeGoal(line) && goals.length < 5) goals.push(line);
-    else if (looksLikeDeliverable(line) && deliverables.length < 8) deliverables.push(line);
+  let section: "goals" | "deliverables" | null = null;
+
+  for (const rawLine of text.split(/\n+/)) {
+    const trimmed = rawLine.trim();
+    if (!trimmed) continue;
+    const line = cleanLine(trimmed);
+    if (line.length < 3) continue;
+
+    // Detect section headings like "Goals:" or "What we need:"
+    if (/^(?:goals?|objectives?|outcomes?|what we want to achieve)\s*:/i.test(line)) {
+      section = "goals";
+      continue;
+    }
+    if (/^(?:deliverables?|scope|we need|what we need|requirements?|features?|services?)\s*:/i.test(line)) {
+      section = "deliverables";
+      continue;
+    }
+    if (/^(?:budget|timeline|deadline|notes?|context|about us)\s*:/i.test(line)) {
+      section = null;
+      continue;
+    }
+    if (isMetaLine(line)) continue;
+
+    const isBullet = /^\s*[-*•]|\d+[.)]/.test(trimmed);
+    const target = section ?? (looksLikeGoal(line) ? "goals" : looksLikeDeliverable(line) ? "deliverables" : null);
+
+    if (target === "goals" && (isBullet || looksLikeGoal(line)) && goals.length < 6 && line.length > 5) {
+      goals.push(line);
+    } else if (target === "deliverables" && (isBullet || looksLikeDeliverable(line)) && deliverables.length < 10 && line.length > 4) {
+      deliverables.push(line);
+    }
   }
 
   if (goals.length) {
@@ -142,14 +170,8 @@ export function parseBriefText(raw: string): ParsedBrief {
     extractedFields.push("Deliverables");
   }
 
-  if (!goals.length && lines.length) {
-    result.goals = lines.slice(0, 3).join("\n");
-    extractedFields.push("Goals (from notes)");
-    notes.push("Goals were inferred from the first lines — review them for accuracy.");
-  }
-
-  if (!extractedFields.length) {
-    notes.push("Couldn't find structured details. Try including bullets, a budget, or a timeline.");
+  if (!goals.length) {
+    notes.push("Add specific goals so the proposal can speak to outcomes.");
   }
 
   return result;
